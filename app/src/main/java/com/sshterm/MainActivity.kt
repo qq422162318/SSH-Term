@@ -21,6 +21,7 @@ import com.sshterm.ui.hosts.HostsViewModel
 import com.sshterm.ui.terminal.TerminalScreen
 import com.sshterm.ui.theme.SshTermTheme
 import com.sshterm.util.ClipboardHelper
+import com.sshterm.util.CrashLogger
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
