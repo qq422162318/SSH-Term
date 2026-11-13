@@ -59,11 +59,13 @@ fun HostsScreen(
     onAddHost: () -> Unit,
     onEditHost: (Host) -> Unit,
     onOpenSessions: () -> Unit,
+    onOpenAppearance: () -> Unit = {},
+    onOpenFiles: (Host) -> Unit = {},
 ) {
     val hosts by viewModel.hosts.collectAsState()
     val query by viewModel.query.collectAsState()
     val tag by viewModel.selectedTag.collectAsState()
-    val live by viewModel.liveSessions.collectAsState()
+    val live = com.sshterm.ssh.SessionsManager.active.size
 
     ConduitBackdrop {
         Column(Modifier.fillMaxSize()) {
@@ -74,7 +76,7 @@ fun HostsScreen(
             ) {
                 ConduitGlyph(size = 30.dp)
                 Spacer(Modifier.weight(1f))
-                GhostIconButton(Icons.Rounded.Palette, "Appearance")
+                GhostIconButton(Icons.Rounded.Palette, "Appearance", onOpenAppearance)
             }
 
             // Stats row
@@ -157,6 +159,7 @@ fun HostsScreen(
                             onEdit = { onEditHost(host) },
                             onDelete = { viewModel.delete(host.id) },
                             onDuplicate = { viewModel.duplicate(host) },
+                            onFiles = { onOpenFiles(host) },
                         )
                     }
                     item { Spacer(Modifier.height(90.dp)) }
@@ -188,13 +191,14 @@ fun HostsScreen(
 }
 
 @Composable
-private fun GhostIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String) {
+private fun GhostIconButton(icon: androidx.compose.ui.graphics.vector.ImageVector, label: String, onClick: () -> Unit = {}) {
     Box(
         Modifier
             .size(40.dp)
             .clip(RoundedCornerShape(10.dp))
             .background(MaterialTheme.colorScheme.surface)
-            .border(BorderStroke(1.dp, Palette.hairline), RoundedCornerShape(10.dp)),
+            .border(BorderStroke(1.dp, Palette.hairline), RoundedCornerShape(10.dp))
+            .clickable { onClick() },
         contentAlignment = Alignment.Center,
     ) {
         Icon(icon, label, tint = MaterialTheme.colorScheme.onSurface, modifier = Modifier.size(18.dp))

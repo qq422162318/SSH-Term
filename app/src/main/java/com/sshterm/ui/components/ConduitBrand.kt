@@ -83,6 +83,27 @@ fun ConduitSectionLabel(text: String, modifier: Modifier = Modifier) {
 }
 
 /**
+ * The brand wordmark: the chevron glyph beside the wordmark name.
+ * Mirrors ConduitWordmark from conduit_brand.dart (size in dp).
+ */
+@Composable
+fun ConduitWordmark(size: Dp = 28.dp, name: String = "sshterm") {
+    androidx.compose.foundation.layout.Row(
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        ConduitGlyph(size = size * 0.95f)
+        androidx.compose.foundation.layout.Spacer(Modifier.size(size * 0.40f))
+        Text(
+            name,
+            fontSize = (size.value * 0.78f).sp,
+            fontWeight = androidx.compose.ui.text.font.FontWeight.W900,
+            letterSpacing = (-0.4).sp,
+            color = MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+/**
  * Tinted canvas backdrop with two radial glow blobs (accent + accentSecondary),
  * used behind the home and form screens. Mirrors ConduitBackdrop.
  */

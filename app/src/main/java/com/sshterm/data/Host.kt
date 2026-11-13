@@ -7,7 +7,9 @@ enum class AuthMethod { password, privateKey }
 
 /**
  * A saved SSH host. Mirrors Conduit's SavedHost but trimmed to what this
- * app needs (no Mosh / tmux / local-shell / hardware keys / predictive echo).
+ * app needs (no tmux / local-shell / hardware keys / predictive echo).
+ * Mosh fields are kept for backup compatibility; Mosh itself isn't bundled,
+ * so Mosh hosts connect over SSH with a notice.
  */
 data class Host(
     val id: String,
@@ -22,6 +24,10 @@ data class Host(
     val tags: List<String> = emptyList(),
     val connectionTimeoutSeconds: Int = 12,
     val lastConnectedAt: Long? = null,
+    val snippets: List<Snippet> = emptyList(),
+    val useMosh: Boolean = false,
+    val moshLocale: String = "C.UTF-8",
+    val moshPorts: String = "",
 ) {
     val isValid: Boolean
         get() = id.isNotEmpty() &&
@@ -49,6 +55,10 @@ data class Host(
         put("tags", JSONArray(tags))
         put("connectionTimeoutSeconds", connectionTimeoutSeconds)
         put("lastConnectedAt", lastConnectedAt ?: JSONObject.NULL)
+        put("snippets", JSONArray().apply { snippets.forEach { put(it.toJson()) } })
+        put("useMosh", useMosh)
+        put("moshLocale", moshLocale)
+        put("moshPorts", moshPorts)
     }
 
     companion object {
@@ -74,6 +84,10 @@ data class Host(
                 connectionTimeoutSeconds = json.optInt("connectionTimeoutSeconds", 12),
                 lastConnectedAt = if (json.isNull("lastConnectedAt")) null
                 else json.optLong("lastConnectedAt", 0).takeIf { it != 0L },
+                snippets = Snippet.listFromJson(json.optJSONArray("snippets")),
+                useMosh = json.optBoolean("useMosh", false),
+                moshLocale = json.optString("moshLocale", "C.UTF-8"),
+                moshPorts = json.optString("moshPorts", ""),
             )
         }
     }

@@ -2,10 +2,10 @@ package com.sshterm
 
 import android.os.Bundle
 import java.security.Security
-import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -23,17 +23,30 @@ import com.sshterm.ui.theme.SshTermTheme
 import com.sshterm.util.ClipboardHelper
 import com.sshterm.util.CrashLogger
 
-class MainActivity : ComponentActivity() {
+class MainActivity : androidx.fragment.app.FragmentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         CrashLogger.init(this)
         ensureFullBouncyCastle()
         ClipboardHelper.init(this)
+        com.sshterm.data.SettingsStore.init(this)
         setContent {
             SshTermTheme {
-                AppNav()
+                val lockEnabled = com.sshterm.data.SettingsStore.settings.appLockEnabled
+                val unlocked = !lockEnabled || com.sshterm.ui.lock.AppLockController.isUnlocked
+                if (unlocked) {
+                    AppNav()
+                } else {
+                    com.sshterm.ui.lock.LockScreen()
+                }
             }
         }
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        // Disconnect any live SSH sessions when the activity goes away.
+        com.sshterm.ssh.SessionsManager.closeAll()
     }
 }
 
@@ -53,6 +66,7 @@ private fun ensureFullBouncyCastle() {
     }
 }
 
+@OptIn(androidx.compose.material3.ExperimentalMaterial3Api::class)
 @Composable
 private fun AppNav() {
     val context = LocalContext.current
@@ -67,26 +81,124 @@ private fun AppNav() {
     var showForm by remember { mutableStateOf(false) }
     var editingHost by remember { mutableStateOf<Host?>(null) }
     var connectingHost by remember { mutableStateOf<Host?>(null) }
+    var sftpHost by remember { mutableStateOf<Host?>(null) }
+    var showAppearance by remember { mutableStateOf(false) }
+    var showGlobalSnippets by remember { mutableStateOf(false) }
+    var showTrustedKeys by remember { mutableStateOf(false) }
+    var snippetsHost by remember { mutableStateOf<Host?>(null) }
+
+    val hosts by viewModel.hosts.collectAsState()
+
+    val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri: android.net.Uri? ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val raw = com.sshterm.util.FileStore.readUri(context, uri)
+        if (raw == null) {
+            android.widget.Toast.makeText(context, "Could not read backup file", android.widget.Toast.LENGTH_LONG).show()
+            return@rememberLauncherForActivityResult
+        }
+        val data = com.sshterm.data.BackupService.importBackup(raw)
+        if (data == null) {
+            android.widget.Toast.makeText(context, "Invalid backup file", android.widget.Toast.LENGTH_LONG).show()
+            return@rememberLauncherForActivityResult
+        }
+        // Merge hosts (imported overwrites same-id, keeps existing), restore theme + keys.
+        val existingById = hosts.associateBy { it.id }
+        val merged = hosts.map { existing -> data.hosts.firstOrNull { it.id == existing.id } ?: existing } +
+            data.hosts.filter { it.id !in existingById }
+        viewModel.replaceAll(merged)
+        data.theme?.let { com.sshterm.data.SettingsStore.update(it) }
+        if (data.trustedKeys.isNotEmpty()) {
+            com.sshterm.data.SettingsStore.replaceTrustedKeys(
+                (com.sshterm.data.SettingsStore.trustedKeys + data.trustedKeys).distinctBy { "${it.host}:${it.port}:${it.fingerprint}" },
+            )
+        }
+        android.widget.Toast.makeText(
+            context,
+            "Imported ${data.hosts.size} host${if (data.hosts.size == 1) "" else "s"}, ${data.trustedKeys.size} keys",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+        showAppearance = false
+    }
+
+    fun exportBackup() {
+        val json = com.sshterm.data.BackupService.exportBackup(
+            hosts = hosts,
+            settings = com.sshterm.data.SettingsStore.settings,
+            trustedKeys = com.sshterm.data.SettingsStore.trustedKeys,
+            includeSecrets = true,
+        )
+        val name = "sshterm-backup-${java.time.LocalDate.now()}.json"
+        val ok = com.sshterm.util.FileStore.writeToDownloads(context, name, json)
+        android.widget.Toast.makeText(
+            context,
+            if (ok) "Backup saved to Download/$name" else "Backup failed",
+            android.widget.Toast.LENGTH_LONG,
+        ).show()
+        showAppearance = false
+    }
 
     val inTerminal = connectingHost != null
-    val inForm = showForm && !inTerminal
 
-    BackHandler(enabled = inTerminal || inForm) {
-        if (inTerminal) {
-            connectingHost = null
-        } else {
-            showForm = false
-            editingHost = null
+    BackHandler(enabled = showAppearance || showTrustedKeys || snippetsHost != null || showGlobalSnippets || sftpHost != null || inTerminal || showForm) {
+        when {
+            showAppearance -> showAppearance = false
+            showTrustedKeys -> showTrustedKeys = false
+            snippetsHost != null -> snippetsHost = null
+            showGlobalSnippets -> showGlobalSnippets = false
+            sftpHost != null -> sftpHost = null
+            inTerminal -> connectingHost = null
+            showForm -> { showForm = false; editingHost = null }
+        }
+    }
+
+    if (showAppearance && !inTerminal && showForm.not() && sftpHost == null && snippetsHost == null && showGlobalSnippets.not() && showTrustedKeys.not()) {
+        androidx.compose.material3.ModalBottomSheet(
+            onDismissRequest = { showAppearance = false },
+            containerColor = com.sshterm.ui.theme.Palette.canvas,
+            scrimColor = androidx.compose.ui.graphics.Color.Black.copy(alpha = 0.55f),
+        ) {
+            com.sshterm.ui.settings.AppearanceSheet(
+                onDismiss = { showAppearance = false },
+                onExportBackup = { exportBackup() },
+                onImportBackup = { importLauncher.launch(arrayOf("application/json", "text/*", "*/*")) },
+                onOpenSnippets = { showAppearance = false; showGlobalSnippets = true },
+                onOpenTrustedKeys = { showAppearance = false; showTrustedKeys = true },
+            )
         }
     }
 
     when {
+        showTrustedKeys -> com.sshterm.ui.settings.TrustedKeysScreen(onBack = { showTrustedKeys = false })
+        snippetsHost != null -> com.sshterm.ui.snippets.SnippetsScreen(
+            title = "Snippets · ${snippetsHost!!.name}",
+            snippets = snippetsHost!!.snippets,
+            onSave = { updated ->
+                val newHost = snippetsHost!!.copy(snippets = updated)
+                viewModel.upsert(newHost)
+                snippetsHost = null
+                connectingHost = newHost
+            },
+            onBack = { snippetsHost = null },
+        )
+        showGlobalSnippets -> com.sshterm.ui.snippets.SnippetsScreen(
+            title = "Command snippets",
+            snippets = com.sshterm.data.SettingsStore.settings.terminalSnippets,
+            onSave = { com.sshterm.data.SettingsStore.setGlobalSnippets(it) },
+            onBack = { showGlobalSnippets = false },
+        )
+        sftpHost != null -> com.sshterm.ui.sftp.SftpScreen(
+            host = sftpHost!!,
+            onBack = { sftpHost = null },
+        )
         inTerminal -> TerminalScreen(
             host = connectingHost!!,
             viewModel = viewModel,
             onBack = { connectingHost = null },
+            onEditSnippets = { snippetsHost = it },
         )
-        inForm -> HostFormScreen(
+        showForm -> HostFormScreen(
             existing = editingHost,
             onSave = {
                 viewModel.upsert(it)
@@ -104,6 +216,11 @@ private fun AppNav() {
             onAddHost = { editingHost = null; showForm = true },
             onEditHost = { editingHost = it; showForm = true },
             onOpenSessions = {},
+            onOpenAppearance = { showAppearance = true },
+            onOpenFiles = { sftpHost = it },
         )
     }
+
+    // Host-key trust prompt overlays every screen (it may fire from any connect).
+    com.sshterm.ui.components.HostKeyPromptHost()
 }

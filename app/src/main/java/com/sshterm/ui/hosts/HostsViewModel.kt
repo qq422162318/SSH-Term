@@ -75,4 +75,10 @@ class HostsViewModel(private val repo: HostRepository) : ViewModel() {
     }
 
     fun setLiveSessions(n: Int) { _liveSessions.value = n }
+
+    /** Replace the whole host list (used by backup import merge). */
+    fun replaceAll(hosts: List<Host>) {
+        repo.saveAll(hosts)
+        _hosts.value = hosts
+    }
 }

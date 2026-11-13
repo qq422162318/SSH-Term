@@ -69,6 +69,19 @@ public final class TerminalColorScheme {
         System.arraycopy(DEFAULT_COLORSCHEME, 0, mDefaultColors, 0, TextStyle.NUM_INDEXED_COLORS);
     }
 
+    /**
+     * Apply a Conduit TerminalTheme: the 16 ANSI colors plus default
+     * foreground, background and cursor. `colors16` must have at least 16
+     * entries (index 0..15), each an ARGB int.
+     */
+    public void setPaletteColors(int[] colors16, int foreground, int background, int cursor) {
+        reset();
+        System.arraycopy(colors16, 0, mDefaultColors, 0, 16);
+        mDefaultColors[TextStyle.COLOR_INDEX_FOREGROUND] = foreground;
+        mDefaultColors[TextStyle.COLOR_INDEX_BACKGROUND] = background;
+        mDefaultColors[TextStyle.COLOR_INDEX_CURSOR] = cursor;
+    }
+
     public void updateWith(Properties props) {
         reset();
         boolean cursorPropExists = false;

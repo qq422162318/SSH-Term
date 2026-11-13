@@ -20,6 +20,7 @@ import androidx.compose.material.icons.rounded.ContentCopy
 import androidx.compose.material.icons.rounded.DeleteOutline
 import androidx.compose.material.icons.rounded.Dns
 import androidx.compose.material.icons.rounded.Edit
+import androidx.compose.material.icons.rounded.Folder
 import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material.icons.rounded.Password
 import androidx.compose.material.icons.rounded.VpnKey
@@ -55,6 +56,7 @@ fun HostCard(
     onEdit: () -> Unit,
     onDelete: () -> Unit,
     onDuplicate: () -> Unit,
+    onFiles: () -> Unit = {},
 ) {
     val ctx = LocalContext.current
     var menuOpen by remember { mutableStateOf(false) }
@@ -120,6 +122,11 @@ fun HostCard(
                     text = { Text("Edit") },
                     leadingIcon = { Icon(Icons.Rounded.Edit, null, modifier = Modifier.size(20.dp)) },
                     onClick = { menuOpen = false; onEdit() },
+                )
+                DropdownMenuItem(
+                    text = { Text("Files") },
+                    leadingIcon = { Icon(Icons.Rounded.Folder, null, modifier = Modifier.size(20.dp)) },
+                    onClick = { menuOpen = false; onFiles() },
                 )
                 DropdownMenuItem(
                     text = { Text("Duplicate") },

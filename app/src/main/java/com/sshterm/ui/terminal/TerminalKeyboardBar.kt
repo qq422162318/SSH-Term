@@ -6,7 +6,6 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
@@ -15,6 +14,7 @@ import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -30,16 +30,23 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.sshterm.data.Snippet
+import com.sshterm.data.TerminalEnterSequence
 import com.sshterm.ssh.SshTerminalSession
 import com.sshterm.ui.theme.Palette
 
 private const val KEY_H = 36
 
 @Composable
-fun TerminalKeyboardBar(session: SshTerminalSession, onToggleFullscreen: () -> Unit) {
+fun TerminalKeyboardBar(
+    session: SshTerminalSession?,
+    onToggleFullscreen: () -> Unit,
+    snippets: List<Snippet> = emptyList(),
+    enterSequence: TerminalEnterSequence = TerminalEnterSequence.CR,
+) {
     val keys by remember { mutableStateOf(Unit) } // re-render on latch toggle via state below
-    var ctrl by remember { mutableStateOf(session.isCtrlLatch) }
-    var alt by remember { mutableStateOf(session.isAltLatch) }
+    var ctrl by remember { mutableStateOf(session?.isCtrlLatch == true) }
+    var alt by remember { mutableStateOf(session?.isAltLatch == true) }
     var fullscreen by remember { mutableStateOf(false) }
 
     Row(
@@ -52,10 +59,10 @@ fun TerminalKeyboardBar(session: SshTerminalSession, onToggleFullscreen: () -> U
     ) {
         Key("Esc") { send(session, ESC) }
         ToggleKey("Ctrl", ctrl) {
-            ctrl = !ctrl; session.setCtrlLatch(ctrl)
+            ctrl = !ctrl; session?.setCtrlLatch(ctrl)
         }
         ToggleKey("Alt", alt) {
-            alt = !alt; session.setAltLatch(alt)
+            alt = !alt; session?.setAltLatch(alt)
         }
         Key("Tab") { send(session, byteArrayOf(0x09)) }
         Key("↑") { send(session, UP) }
@@ -76,14 +83,54 @@ fun TerminalKeyboardBar(session: SshTerminalSession, onToggleFullscreen: () -> U
         Key("PgUp") { send(session, PGUP) }
         Key("PgDn") { send(session, PGDN) }
         FnMenu(session)
+        SnipMenu(session, snippets, enterSequence)
         ToggleKey("Full", fullscreen) {
             fullscreen = !fullscreen; onToggleFullscreen()
         }
     }
 }
 
-private fun send(session: SshTerminalSession, bytes: ByteArray) {
-    if (bytes.isNotEmpty()) session.write(bytes)
+@Composable
+private fun SnipMenu(
+    session: SshTerminalSession?,
+    snippets: List<Snippet>,
+    enterSequence: TerminalEnterSequence,
+) {
+    val visible = snippets.filter { !it.hidden }
+    var open by remember { mutableStateOf(false) }
+    Box {
+        Box(
+            Modifier
+                .height(KEY_H.dp)
+                .padding(horizontal = 2.dp)
+                .background(Palette.panel, RoundedCornerShape(8.dp))
+                .border(1.dp, Palette.hairline, RoundedCornerShape(8.dp))
+                .clickable { open = true }
+                .padding(horizontal = 10.dp),
+            contentAlignment = Alignment.Center,
+        ) {
+            Text("Snip", color = Palette.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.W700)
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            if (visible.isEmpty()) {
+                DropdownMenuItem(text = { Text("No snippets", color = Palette.subtle) }, onClick = { open = false })
+            }
+            visible.forEach { snippet ->
+                DropdownMenuItem(
+                    text = { Text(snippet.label, maxLines = 1) },
+                    onClick = {
+                        open = false
+                        send(session, snippet.text.toByteArray())
+                        if (snippet.submit) send(session, enterSequence.value.toByteArray())
+                    },
+                )
+            }
+        }
+    }
+}
+
+private fun send(session: SshTerminalSession?, bytes: ByteArray) {
+    if (bytes.isNotEmpty()) session?.write(bytes)
 }
 
 @Composable
@@ -122,7 +169,7 @@ private fun ToggleKey(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FnMenu(session: SshTerminalSession) {
+private fun FnMenu(session: SshTerminalSession?) {
     var open by remember { mutableStateOf(false) }
     Box {
         Box(

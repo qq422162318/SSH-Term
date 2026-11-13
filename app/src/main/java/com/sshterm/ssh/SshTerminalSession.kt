@@ -4,7 +4,6 @@ import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
-import com.sshterm.data.AuthMethod
 import com.sshterm.data.Host
 import com.termux.terminal.SshSession
 import com.termux.terminal.TerminalSessionClient
@@ -12,9 +11,6 @@ import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.connection.channel.direct.Session
-import net.schmizz.sshj.transport.verification.PromiscuousVerifier
-import net.schmizz.sshj.userauth.keyprovider.OpenSSHKeyFile
-import net.schmizz.sshj.userauth.password.PasswordFinder
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -64,22 +60,11 @@ class SshTerminalSession(
         Thread {
             var clientLocal: SSHClient? = null
             try {
-                val c = SSHClient()
+                // New emulators copy the color scheme at construction, so make
+                // sure the current palette's terminal colors are in place.
+                com.sshterm.ui.theme.applyTerminalPalette()
+                val c = SshConnector.connect(h)
                 clientLocal = c
-                c.addHostKeyVerifier(PromiscuousVerifier())
-                c.connectTimeout = h.connectionTimeoutSeconds * 1000
-                c.connect(h.host, h.port)
-                when (h.authMethod) {
-                    AuthMethod.password -> c.authPassword(h.username, h.password)
-                    AuthMethod.privateKey -> {
-                        val kf = OpenSSHKeyFile()
-                        kf.init(h.privateKey, h.passphrase, object : PasswordFinder {
-                            override fun reqPassword(resource: net.schmizz.sshj.userauth.password.Resource<*>?): CharArray? = null
-                            override fun shouldRetry(resource: net.schmizz.sshj.userauth.password.Resource<*>?): Boolean = false
-                        })
-                        c.authPublickey(h.username, kf)
-                    }
-                }
                 val s = c.startSession()
                 s.allocatePTY("xterm-256color", 80, 24, 0, 0, emptyMap())
                 val sh = s.startShell()

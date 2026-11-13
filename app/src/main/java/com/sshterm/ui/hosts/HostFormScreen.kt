@@ -27,6 +27,7 @@ import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
 import androidx.compose.material3.SegmentedButtonDefaults
 import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -40,6 +41,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import com.sshterm.data.AuthMethod
 import com.sshterm.data.Host
 import com.sshterm.ui.components.ConduitBackdrop
@@ -61,6 +63,7 @@ fun HostFormScreen(
     var privateKey by remember { mutableStateOf(existing?.privateKey ?: "") }
     var passphrase by remember { mutableStateOf(existing?.passphrase ?: "") }
     var tagsText by remember { mutableStateOf(existing?.tags?.joinToString(", ") ?: "") }
+    var useMosh by remember { mutableStateOf(existing?.useMosh ?: false) }
 
     val isEditing = existing != null
     val fieldShape = RoundedCornerShape(12.dp)
@@ -161,6 +164,19 @@ fun HostFormScreen(
                 Spacer(Modifier.height(18.dp))
                 FormField("Tags", tagsText, { tagsText = it }, placeholder = "production, edge, eu-west…")
 
+                Spacer(Modifier.height(18.dp))
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Column(Modifier.weight(1f)) {
+                        Text("Use Mosh", color = Palette.foreground, fontSize = 14.sp, fontWeight = FontWeight.W600)
+                        Text(
+                            "Mosh support isn't bundled in this build — connections fall back to SSH.",
+                            color = Palette.subtle,
+                            fontSize = 11.5.sp,
+                        )
+                    }
+                    Switch(checked = useMosh, onCheckedChange = { useMosh = it })
+                }
+
                 Spacer(Modifier.height(22.dp))
                 Button(
                     onClick = {
@@ -180,6 +196,9 @@ fun HostFormScreen(
                                 tags = tags,
                                 connectionTimeoutSeconds = existing?.connectionTimeoutSeconds ?: 12,
                                 lastConnectedAt = existing?.lastConnectedAt,
+                                useMosh = useMosh,
+                                moshLocale = existing?.moshLocale ?: "C.UTF-8",
+                                moshPorts = existing?.moshPorts ?: "",
                             )
                         )
                     },
