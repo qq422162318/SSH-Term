@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/root"
+    android:layout_width="match_parent" android:layout_height="match_parent">
+    <ScrollView android:id="@+id/form_scroll"
+        android:layout_width="match_parent" android:layout_height="match_parent"
+        android:fillViewport="true">
+        <LinearLayout android:orientation="vertical"
+            android:padding="24dp"
+            android:layout_width="match_parent" android:layout_height="wrap_content">
+            <TextView android:text="SSH Terminal"
+                android:textSize="22sp" android:textStyle="bold"
+                android:textColor="#EEEEEE"
+                android:layout_width="wrap_content" android:layout_height="wrap_content"
+                android:layout_marginBottom="20dp"/>
+            <EditText android:id="@+id/host" android:hint="Host" android:inputType="text"
+                android:text="116.205.124.216" android:textColor="#EEEEEE" android:textColorHint="#888888"
+                android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <EditText android:id="@+id/port" android:hint="Port" android:inputType="number"
+                android:text="22" android:textColor="#EEEEEE" android:textColorHint="#888888"
+                android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <EditText android:id="@+id/user" android:hint="Username" android:inputType="text"
+                android:text="root" android:textColor="#EEEEEE" android:textColorHint="#888888"
+                android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <EditText android:id="@+id/pass" android:hint="Password" android:inputType="textPassword"
+                android:textColor="#EEEEEE" android:textColorHint="#888888"
+                android:layout_width="match_parent" android:layout_height="wrap_content"/>
+            <Button android:id="@+id/connect" android:text="Connect"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="16dp"/>
+            <TextView android:id="@+id/status" android:text=""
+                android:textColor="#FFAA00"
+                android:layout_width="match_parent" android:layout_height="wrap_content"
+                android:layout_marginTop="12dp"/>
+        </LinearLayout>
+    </ScrollView>
+</FrameLayout>
