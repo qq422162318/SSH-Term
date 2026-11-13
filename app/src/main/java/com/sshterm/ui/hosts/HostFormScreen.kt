@@ -1,0 +1,243 @@
+package com.sshterm.ui.hosts
+
+import androidx.compose.foundation.BorderStroke
+import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.unit.dp
+import com.sshterm.data.AuthMethod
+import com.sshterm.data.Host
+import com.sshterm.ui.components.ConduitBackdrop
+import com.sshterm.ui.theme.Palette
+import java.util.UUID
+
+@Composable
+fun HostFormScreen(
+    existing: Host?,
+    onSave: (Host) -> Unit,
+    onBack: () -> Unit,
+) {
+    var name by remember { mutableStateOf(existing?.name ?: "") }
+    var host by remember { mutableStateOf(existing?.host ?: "") }
+    var port by remember { mutableStateOf((existing?.port ?: 22).toString()) }
+    var username by remember { mutableStateOf(existing?.username ?: "") }
+    var authMethod by remember { mutableStateOf(existing?.authMethod ?: AuthMethod.password) }
+    var password by remember { mutableStateOf(existing?.password ?: "") }
+    var privateKey by remember { mutableStateOf(existing?.privateKey ?: "") }
+    var passphrase by remember { mutableStateOf(existing?.passphrase ?: "") }
+    var tagsText by remember { mutableStateOf(existing?.tags?.joinToString(", ") ?: "") }
+
+    val isEditing = existing != null
+    val fieldShape = RoundedCornerShape(12.dp)
+
+    ConduitBackdrop {
+        Column(Modifier.fillMaxSize()) {
+            // Header
+            Row(
+                Modifier.fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                IconButton(onClick = onBack) {
+                    Icon(Icons.AutoMirrored.Rounded.ArrowBack, "Back", tint = MaterialTheme.colorScheme.onSurface)
+                }
+                Column(Modifier.padding(start = 8.dp)) {
+                    Text(
+                        if (isEditing) "Edit machine" else "New machine",
+                        style = MaterialTheme.typography.titleLarge,
+                        fontWeight = FontWeight.W800,
+                    )
+                    Text(
+                        if (isEditing) "Update connection details and credentials." else "Connection profile and credentials.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.muted,
+                    )
+                }
+            }
+
+            Column(
+                Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 18.dp, vertical = 12.dp),
+            ) {
+                FormField("Name", name, { name = it }, placeholder = "My server")
+                Spacer(Modifier.height(14.dp))
+                FormField("Host", host, { host = it }, placeholder = "example.com")
+                Spacer(Modifier.height(14.dp))
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    OutlinedTextField(
+                        value = port,
+                        onValueChange = { port = it.filter { c -> c.isDigit() } },
+                        label = { Text("Port") },
+                        modifier = Modifier.weight(0.4f),
+                        singleLine = true,
+                        shape = fieldShape,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        colors = fieldColors(),
+                    )
+                    OutlinedTextField(
+                        value = username,
+                        onValueChange = { username = it },
+                        label = { Text("Username") },
+                        modifier = Modifier.weight(0.6f),
+                        singleLine = true,
+                        shape = fieldShape,
+                        colors = fieldColors(),
+                    )
+                }
+
+                Spacer(Modifier.height(18.dp))
+                Text("Authentication", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W800)
+                Spacer(Modifier.height(8.dp))
+                SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
+                    listOf(AuthMethod.password, AuthMethod.privateKey).forEachIndexed { i, m ->
+                        SegmentedButton(
+                            selected = authMethod == m,
+                            onClick = { authMethod = m },
+                            shape = SegmentedButtonDefaults.itemShape(i, 2),
+                            colors = SegmentedButtonDefaults.colors(
+                                activeContainerColor = Palette.accent.copy(alpha = 0.16f),
+                                activeContentColor = Palette.accent,
+                                inactiveContainerColor = Palette.panel,
+                                inactiveContentColor = Palette.muted,
+                            ),
+                        ) { Text(if (m == AuthMethod.password) "Password" else "Private key") }
+                    }
+                }
+
+                if (authMethod == AuthMethod.password) {
+                    Spacer(Modifier.height(14.dp))
+                    FormField("Password", password, { password = it }, isPassword = true, placeholder = "••••••••")
+                } else {
+                    Spacer(Modifier.height(14.dp))
+                    OutlinedTextField(
+                        value = privateKey,
+                        onValueChange = { privateKey = it },
+                        label = { Text("Private key (PEM or OpenSSH)") },
+                        modifier = Modifier.fillMaxWidth(),
+                        minLines = 3,
+                        shape = fieldShape,
+                        colors = fieldColors(),
+                    )
+                    Spacer(Modifier.height(14.dp))
+                    FormField("Key passphrase", passphrase, { passphrase = it }, isPassword = true)
+                }
+
+                Spacer(Modifier.height(18.dp))
+                FormField("Tags", tagsText, { tagsText = it }, placeholder = "production, edge, eu-west…")
+
+                Spacer(Modifier.height(22.dp))
+                Button(
+                    onClick = {
+                        val tags = tagsText.split(",", " ").map { it.trim() }
+                            .filter { it.isNotEmpty() }.distinct()
+                        onSave(
+                            Host(
+                                id = existing?.id ?: UUID.randomUUID().toString(),
+                                name = name.trim(),
+                                host = host.trim(),
+                                port = port.toIntOrNull() ?: 22,
+                                username = username.trim(),
+                                authMethod = authMethod,
+                                password = if (authMethod == AuthMethod.password) password else "",
+                                privateKey = if (authMethod == AuthMethod.privateKey) privateKey else "",
+                                passphrase = passphrase,
+                                tags = tags,
+                                connectionTimeoutSeconds = existing?.connectionTimeoutSeconds ?: 12,
+                                lastConnectedAt = existing?.lastConnectedAt,
+                            )
+                        )
+                    },
+                    enabled = name.isNotBlank() && host.isNotBlank() && port.toIntOrNull()?.let { it in 1..65535 } == true,
+                    modifier = Modifier.fillMaxWidth().height(50.dp),
+                    shape = RoundedCornerShape(12.dp),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Palette.accent,
+                        contentColor = Palette.canvas,
+                    ),
+                ) {
+                    Icon(Icons.Rounded.Check, null, modifier = Modifier.padding(end = 8.dp))
+                    Text(if (isEditing) "Save changes" else "Add machine", fontWeight = FontWeight.W700)
+                }
+                Spacer(Modifier.height(12.dp))
+                Text(
+                    "Stored on-device only • never synced to the cloud",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = Palette.muted,
+                    modifier = Modifier.align(Alignment.CenterHorizontally),
+                )
+                Spacer(Modifier.height(24.dp))
+            }
+        }
+    }
+}
+
+@Composable
+private fun FormField(
+    label: String,
+    value: String,
+    onChange: (String) -> Unit,
+    placeholder: String = "",
+    isPassword: Boolean = false,
+) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = onChange,
+        label = { Text(label) },
+        placeholder = if (placeholder.isNotEmpty()) ({ Text(placeholder, color = Palette.subtle) }) else null,
+        modifier = Modifier.fillMaxWidth(),
+        singleLine = !isPassword,
+        minLines = if (isPassword) 1 else 1,
+        visualTransformation = if (isPassword) PasswordVisualTransformation() else androidx.compose.ui.text.input.VisualTransformation.None,
+        shape = RoundedCornerShape(12.dp),
+        colors = fieldColors(),
+    )
+}
+
+@Composable
+private fun fieldColors() = OutlinedTextFieldDefaults.colors(
+    focusedBorderColor = Palette.accent,
+    unfocusedBorderColor = Palette.hairline,
+    focusedLabelColor = Palette.accent,
+    unfocusedLabelColor = Palette.muted,
+    cursorColor = Palette.accent,
+    focusedTextColor = Palette.foreground,
+    unfocusedTextColor = Palette.foreground,
+    focusedContainerColor = Palette.panel.copy(alpha = 0.5f),
+    unfocusedContainerColor = Palette.panel.copy(alpha = 0.5f),
+)
