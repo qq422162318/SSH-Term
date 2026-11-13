@@ -1,6 +1,7 @@
 package com.sshterm
 
 import android.os.Bundle
+import java.security.Security
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.compose.BackHandler
@@ -24,12 +25,27 @@ import com.sshterm.util.ClipboardHelper
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        ensureFullBouncyCastle()
         ClipboardHelper.init(this)
         setContent {
             SshTermTheme {
                 AppNav()
             }
         }
+    }
+}
+
+/**
+ * Android ships a *stripped* BouncyCastle provider under the name "BC" that
+ * lacks X25519. sshj's SecurityUtils hardcodes provider "BC" for the
+ * curve25519-sha256 key exchange, so the full bcprov (which has X25519) must
+ * replace it. Without this, connecting to x25519-only servers fails with
+ * "no such algorithm:X25519 for provider BC".
+ */
+private fun ensureFullBouncyCastle() {
+    runCatching {
+        Security.removeProvider("BC")
+        Security.insertProviderAt(org.bouncycastle.jce.provider.BouncyCastleProvider(), 1)
     }
 }
 
