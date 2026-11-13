@@ -25,6 +25,7 @@ import com.sshterm.util.ClipboardHelper
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        CrashLogger.init(this)
         ensureFullBouncyCastle()
         ClipboardHelper.init(this)
         setContent {
@@ -41,10 +42,12 @@ class MainActivity : ComponentActivity() {
  * curve25519-sha256 key exchange, so the full bcprov (which has X25519) must
  * replace it. Without this, connecting to x25519-only servers fails with
  * "no such algorithm:X25519 for provider BC".
+ *
+ * insertProviderAt with an existing "BC" name replaces it atomically (no
+ * removeProvider, which would leave a window with no "BC" provider at all).
  */
 private fun ensureFullBouncyCastle() {
     runCatching {
-        Security.removeProvider("BC")
         Security.insertProviderAt(org.bouncycastle.jce.provider.BouncyCastleProvider(), 1)
     }
 }

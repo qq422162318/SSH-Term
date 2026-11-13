@@ -93,7 +93,11 @@ class SshTerminalSession(
                     startReader(sh, sess)
                     callbacks.onConnected()
                 }
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
+                com.sshterm.util.CrashLogger.log(
+                    "sshterm-connect-error.log",
+                    "${host.endpoint}\n${e.stackTraceToString()}\nCaused by: ${e.cause?.stackTraceToString()}\n",
+                )
                 mainHandler.post {
                     callbacks.onError(e.message ?: e.javaClass.simpleName)
                 }
@@ -110,7 +114,9 @@ class SshTerminalSession(
                     if (n < 0) break
                     if (n > 0) sess.feed(buf, 0, n)
                 }
-            } catch (_: Exception) { }
+            } catch (e: Throwable) {
+                com.sshterm.util.CrashLogger.log("sshterm-reader-error.log", "${host.endpoint}\n${e.stackTraceToString()}\n")
+            }
             mainHandler.post { onDisconnected() }
         }.also { it.isDaemon = true; it.name = "ssh-reader"; it.start() }
     }
