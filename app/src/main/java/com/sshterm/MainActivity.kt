@@ -52,17 +52,39 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
 /**
  * Android ships a *stripped* BouncyCastle provider under the name "BC" that
- * lacks X25519. sshj's SecurityUtils hardcodes provider "BC" for the
- * curve25519-sha256 key exchange, so the full bcprov (which has X25519) must
- * replace it. Without this, connecting to x25519-only servers fails with
- * "no such algorithm:X25519 for provider BC".
+ * lacks X25519 and EC. sshj's SecurityUtils picks provider "BC" whenever it
+ * finds KeyAgreement/ECDH there (which the stripped BC does have), then dies
+ * on "no such algorithm:EC for provider BC" the moment it needs an EC key.
  *
- * insertProviderAt with an existing "BC" name replaces it atomically (no
- * removeProvider, which would leave a window with no "BC" provider at all).
+ * The fix is to replace "BC" with the full bcprov (which has X25519 + EC)
+ * BEFORE sshj first touches its SecurityUtils (i.e. before any connect).
+ * insertProviderAt does not reliably replace an existing provider on Android,
+ * so we remove then add. Verified: if EC is still missing we log it so the
+ * failure is visible instead of silently swallowing the problem.
  */
 private fun ensureFullBouncyCastle() {
-    runCatching {
-        Security.insertProviderAt(org.bouncycastle.jce.provider.BouncyCastleProvider(), 1)
+    try {
+        val full = org.bouncycastle.jce.provider.BouncyCastleProvider()
+        Security.removeProvider("BC")
+        val pos = Security.insertProviderAt(full, 1)
+        if (pos == -1) {
+            Security.addProvider(full)
+        }
+        // Sanity check: the full BC must actually be the one answering "EC".
+        val bc = Security.getProvider("BC")
+        val hasEC = bc?.getService("KeyPairGenerator", "EC") != null ||
+            bc?.getService("KeyFactory", "EC") != null
+        if (!hasEC) {
+            com.sshterm.util.CrashLogger.log(
+                "sshterm-bc.log",
+                "EC still unavailable after BC replacement; provider=${bc?.javaClass?.name}\n",
+            )
+        }
+    } catch (e: Throwable) {
+        com.sshterm.util.CrashLogger.log(
+            "sshterm-bc.log",
+            "BC replacement failed: ${e.stackTraceToString()}\n",
+        )
     }
 }
 

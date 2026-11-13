@@ -84,7 +84,7 @@ class SettingsRepository(context: Context) {
             terminalSnippets = snippets,
             terminalMouseInput = mouse,
             terminalEnterSequence = enter,
-            appLockEnabled = prefs.getBoolean(KEY_APP_LOCK, true),
+            appLockEnabled = prefs.getBoolean(KEY_APP_LOCK, false),
         )
     }
 

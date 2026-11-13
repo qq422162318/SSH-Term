@@ -104,7 +104,7 @@ object BackupService {
             terminalEnterSequence = TerminalEnterSequence.values().firstOrNull {
                 it.name == json.optString("terminalEnterSequence")
             } ?: TerminalEnterSequence.CR,
-            appLockEnabled = json.optBoolean("appLockEnabled", true),
+            appLockEnabled = json.optBoolean("appLockEnabled", false),
         )
     }
 }

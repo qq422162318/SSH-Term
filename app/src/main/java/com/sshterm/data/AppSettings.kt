@@ -19,7 +19,7 @@ data class AppSettings(
     val terminalSnippets: List<Snippet> = emptyList(),
     val terminalMouseInput: Boolean = false,
     val terminalEnterSequence: TerminalEnterSequence = TerminalEnterSequence.CR,
-    val appLockEnabled: Boolean = true,
+    val appLockEnabled: Boolean = false,
 ) {
     val fontSize: Float get() = clampTerminalFontSize(terminalFontSize)
 
