@@ -57,12 +57,14 @@ fun TerminalScreen(
     viewModel: HostsViewModel,
     onBack: () -> Unit,
     onEditSnippets: (Host) -> Unit = {},
+    securityKeyAuth: com.sshterm.fido.SecurityKeyAuthenticator? = null,
 ) {
     val context = LocalContext.current
 
     var activeId by remember { mutableStateOf(host.id) }
     var error by remember { mutableStateOf<String?>(null) }
     var fullscreen by remember { mutableStateOf(false) }
+    var sessionOpened by remember(host.id) { mutableStateOf(false) }
 
     // Ensure this host has a live session (idempotent; opens + connects once).
     LaunchedEffect(host.id) {
@@ -71,18 +73,35 @@ fun TerminalScreen(
             host = host,
             onConnected = { error = null; viewModel.touchConnected(host.id) },
             onError = { error = it },
+            securityKeyAuth = securityKeyAuth,
         )
         activeId = host.id
+        sessionOpened = true
     }
 
     val sessions = SessionsManager.active
+    val sessionIds = sessions.map { it.host.id }
     val active = sessions.firstOrNull { it.host.id == activeId }
-        ?: sessions.firstOrNull { it.host.id == host.id }
+        ?: sessions.firstOrNull()
 
-    // Apply font size reactively (on value change or active-tab change).
+    // A removed selection must never leave the terminal waiting for a closed host.
+    LaunchedEffect(sessionOpened, sessionIds, activeId) {
+        if (!sessionOpened) return@LaunchedEffect
+        if (sessions.isEmpty()) {
+            onBack()
+        } else if (activeId !in sessionIds) {
+            activeId = sessions.first().host.id
+            error = null
+        }
+    }
+
+    // Apply appearance and restore terminal focus when the displayed view changes.
     val fontFloat = SettingsStore.settings.terminalFontSize
-    LaunchedEffect(activeId, fontFloat) {
-        active?.view?.setTextSize(fontFloat.toInt())
+    LaunchedEffect(active?.view, fontFloat) {
+        active?.view?.let { view ->
+            view.setTextSize(fontFloat.toInt())
+            view.post { view.requestFocus() }
+        }
     }
 
     val allSnippets = (active?.host?.snippets ?: host.snippets) + SettingsStore.settings.terminalSnippets
@@ -139,9 +158,14 @@ fun TerminalScreen(
                 sessions.forEach { live ->
                     SessionTab(
                         live = live,
-                        active = live.host.id == activeId,
-                        onSelect = { activeId = live.host.id },
-                        onClose = { SessionsManager.close(live.host.id) },
+                        active = live == active,
+                        onSelect = { activeId = live.host.id; error = null },
+                        onClose = {
+                            val nextId = activeSessionIdAfterClose(sessionIds, activeId, live.host.id)
+                            if (nextId != activeId) error = null
+                            nextId?.let { activeId = it }
+                            SessionsManager.close(live.host.id)
+                        },
                     )
                 }
                 // Add-another-machine tab: return to the host list to connect more.
@@ -149,26 +173,15 @@ fun TerminalScreen(
             }
         }
 
-        // Mosh isn't bundled; fall back to SSH with a notice.
-        if ((active?.host?.useMosh ?: host.useMosh)) {
-            Text(
-                "Mosh isn't available in this build — connected over SSH.",
-                color = Palette.warning,
-                fontSize = 11.5.sp,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .background(Palette.warning.copy(alpha = 0.10f))
-                    .padding(horizontal = 14.dp, vertical = 4.dp),
-            )
-        }
+        // Mosh is bundled; connection errors surface via the error panel below.
 
         // Terminal surface
         Box(Modifier.weight(1f).fillMaxWidth()) {
             val view: TerminalView? = active?.view
             if (view != null) {
-                // Key by active session id so switching tabs re-attaches the
-                // right (kept-alive) TerminalView instance.
-                androidx.compose.runtime.key(activeId) {
+                // Key by view identity so tab switches and reconnects attach
+                // the right TerminalView instance.
+                androidx.compose.runtime.key(view) {
                     AndroidView(
                         factory = { view },
                         modifier = Modifier.fillMaxSize(),
@@ -176,7 +189,7 @@ fun TerminalScreen(
                 }
             }
 
-            if (active == null && error == null) {
+            if (!sessionOpened && active == null && error == null) {
                 Column(
                     Modifier.fillMaxSize().padding(32.dp),
                     horizontalAlignment = Alignment.CenterHorizontally,
@@ -200,7 +213,7 @@ fun TerminalScreen(
                     Button(
                         onClick = {
                             error = null
-                            SessionsManager.open(context, host, { error = null }, { error = it })
+                            SessionsManager.open(context, host, { error = null }, { error = it }, securityKeyAuth)
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = Palette.accent, contentColor = Palette.canvas),
                     ) { Text("Retry") }

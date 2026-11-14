@@ -32,14 +32,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sshterm.data.Snippet
 import com.sshterm.data.TerminalEnterSequence
-import com.sshterm.ssh.SshTerminalSession
+import com.sshterm.ssh.TerminalBackend
 import com.sshterm.ui.theme.Palette
 
 private const val KEY_H = 36
 
 @Composable
 fun TerminalKeyboardBar(
-    session: SshTerminalSession?,
+    session: TerminalBackend?,
     onToggleFullscreen: () -> Unit,
     snippets: List<Snippet> = emptyList(),
     enterSequence: TerminalEnterSequence = TerminalEnterSequence.CR,
@@ -92,7 +92,7 @@ fun TerminalKeyboardBar(
 
 @Composable
 private fun SnipMenu(
-    session: SshTerminalSession?,
+    session: TerminalBackend?,
     snippets: List<Snippet>,
     enterSequence: TerminalEnterSequence,
 ) {
@@ -129,7 +129,7 @@ private fun SnipMenu(
     }
 }
 
-private fun send(session: SshTerminalSession?, bytes: ByteArray) {
+private fun send(session: TerminalBackend?, bytes: ByteArray) {
     if (bytes.isNotEmpty()) session?.write(bytes)
 }
 
@@ -169,7 +169,7 @@ private fun ToggleKey(label: String, selected: Boolean, onClick: () -> Unit) {
 }
 
 @Composable
-private fun FnMenu(session: SshTerminalSession?) {
+private fun FnMenu(session: TerminalBackend?) {
     var open by remember { mutableStateOf(false) }
     Box {
         Box(

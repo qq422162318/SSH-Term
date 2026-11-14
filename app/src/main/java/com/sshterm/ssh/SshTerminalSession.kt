@@ -1,16 +1,21 @@
 package com.sshterm.ssh
 
+import android.content.Context
 import android.os.Handler
 import android.os.Looper
 import android.view.KeyEvent
 import android.view.MotionEvent
+import android.view.inputmethod.InputMethodManager
 import com.sshterm.data.Host
+import com.sshterm.data.SettingsStore
+import com.sshterm.fido.SecurityKeyAuthenticator
 import com.termux.terminal.SshSession
 import com.termux.terminal.TerminalSessionClient
 import com.termux.view.TerminalView
 import com.termux.view.TerminalViewClient
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.connection.channel.direct.Session
+import kotlin.math.roundToInt
 import java.util.concurrent.atomic.AtomicBoolean
 
 /**
@@ -23,7 +28,8 @@ import java.util.concurrent.atomic.AtomicBoolean
 class SshTerminalSession(
     private val host: Host,
     private val callbacks: Callbacks,
-) : TerminalViewClient, TerminalSessionClient, SshSession.SshSessionListener {
+    private val securityKeyAuth: SecurityKeyAuthenticator? = null,
+) : TerminalBackend, TerminalViewClient, TerminalSessionClient, SshSession.SshSessionListener {
 
     interface Callbacks {
         fun onConnected()
@@ -34,7 +40,16 @@ class SshTerminalSession(
     private val mainHandler = Handler(Looper.getMainLooper())
     private val connected = AtomicBoolean(false)
 
-    var terminalView: TerminalView? = null
+    // Pinch-zoom state. The vendored TerminalView accumulates a cumulative
+    // scale factor and passes it to onScale(); we convert each step's delta
+    // into a new font size relative to the size actually applied last time,
+    // which keeps zoom self-correcting even after the font is changed elsewhere.
+    private var lastCumulativeScale = 1.0f
+    private val minFontSize = 6
+    private val maxFontSize = 40
+    private val keyboardAutoShown = java.util.concurrent.atomic.AtomicBoolean(false)
+
+    override var terminalView: TerminalView? = null
         private set
     var sshSession: SshSession? = null
         private set
@@ -46,16 +61,24 @@ class SshTerminalSession(
     @Volatile private var ctrlLatch = false
     @Volatile private var altLatch = false
 
-    val isConnected: Boolean get() = connected.get()
-    val isCtrlLatch: Boolean get() = ctrlLatch
-    val isAltLatch: Boolean get() = altLatch
+    override val isConnected: Boolean get() = connected.get()
+    override val isCtrlLatch: Boolean get() = ctrlLatch
+    override val isAltLatch: Boolean get() = altLatch
 
-    fun setCtrlLatch(on: Boolean) { ctrlLatch = on }
-    fun setAltLatch(on: Boolean) { altLatch = on }
+    override fun setCtrlLatch(on: Boolean) { ctrlLatch = on }
+    override fun setAltLatch(on: Boolean) { altLatch = on }
 
     /** Called on the UI thread; attach the result via [attach]. */
-    fun connect(tv: TerminalView) {
+    override fun connect(tv: TerminalView) {
         terminalView = tv
+        // Must be set before attachSession(): updateSize() calls
+        // mClient.onEmulatorSet() and crashes if the client is null.
+        tv.setTerminalViewClient(this)
+        // The view is created programmatically (no XML), so enable touch focus
+        // explicitly: without isFocusableInTouchMode, requestFocus() from a tap
+        // is a no-op and the soft keyboard can never attach.
+        tv.isFocusable = true
+        tv.isFocusableInTouchMode = true
         val h = host
         Thread {
             var clientLocal: SSHClient? = null
@@ -63,7 +86,7 @@ class SshTerminalSession(
                 // New emulators copy the color scheme at construction, so make
                 // sure the current palette's terminal colors are in place.
                 com.sshterm.ui.theme.applyTerminalPalette()
-                val c = SshConnector.connect(h)
+                val c = SshConnector.connect(h, securityKeyAuth)
                 clientLocal = c
                 val s = c.startSession()
                 s.allocatePTY("xterm-256color", 80, 24, 0, 0, emptyMap())
@@ -111,21 +134,73 @@ class SshTerminalSession(
         callbacks.onDisconnected()
     }
 
-    fun disconnect() {
+    override fun disconnect() {
         connected.set(false)
         runCatching { client?.close() }
+        sshSession?.shutdown()
         client = null; shell = null; sshSession = null
     }
 
-    fun write(data: ByteArray) {
+    override fun write(data: ByteArray) {
+        if (sshSession == null) {
+            com.sshterm.util.CrashLogger.log("sshterm-write.log", "session.write(${data.size}) -> sshSession NULL\n")
+        }
         sshSession?.write(data, 0, data.size)
     }
 
-    fun requestResize() { terminalView?.updateSize() }
+    override fun requestResize() { terminalView?.updateSize() }
 
     // ---- TerminalViewClient ----
-    override fun onSingleTapUp(e: MotionEvent) {}
-    override fun onScale(scale: Float): Float = 1.0f
+    override fun onSingleTapUp(e: MotionEvent) {
+        // A tap raises the soft keyboard (Termux convention). The input
+        // connection is created asynchronously after focus is granted, so we
+        // defer showSoftInput() to the next frame — calling it synchronously
+        // right after requestFocus() is often a silent no-op. We don't toggle
+        // here: hiding is the system back button's job, and a wrong toggle
+        // (isAcceptingText stays true after the IME is dismissed) would make
+        // the keyboard impossible to bring back.
+        val tv = terminalView ?: return
+        tv.isFocusable = true
+        tv.isFocusableInTouchMode = true
+        tv.requestFocusFromTouch()
+        tv.requestFocus()
+        tv.post { raiseKeyboard(tv) }
+    }
+
+    private fun raiseKeyboard(tv: TerminalView) {
+        val imm = tv.context.getSystemService(Context.INPUT_METHOD_SERVICE) as? InputMethodManager ?: return
+        if (tv.windowToken == null) return
+        try {
+            val shown = imm.showSoftInput(tv, InputMethodManager.SHOW_IMPLICIT)
+            com.sshterm.util.CrashLogger.log(
+                "sshterm-ime.log",
+                "showSoftInput=$shown focused=${tv.isFocused} attached=${tv.isAttachedToWindow}\n",
+            )
+        } catch (t: Throwable) {
+            com.sshterm.util.CrashLogger.log("sshterm-ime.log", "showSoftInput failed: ${t.stackTraceToString()}\n")
+        }
+    }
+
+    override fun onScale(scale: Float): Float {
+        // `scale` is the cumulative factor since the last gesture; the delta
+        // between successive calls is the incremental factor for this step.
+        // Always mirror the cumulative factor (both our own bookkeeping and
+        // the return value) so a skipped/defensive branch can't desync us.
+        val incremental = if (lastCumulativeScale != 0f) scale / lastCumulativeScale else 1.0f
+        lastCumulativeScale = scale
+        val tv = terminalView ?: return scale
+        val current = tv.textSize
+        if (current <= 0) return scale
+        val newSize = (current * incremental).roundToInt().coerceIn(minFontSize, maxFontSize)
+        if (newSize != current) {
+            tv.setTextSize(newSize)
+            // Persist so the Compose font-size state (LaunchedEffect) and the
+            // next session both pick up the zoomed size.
+            SettingsStore.setFontSize(newSize.toFloat())
+        }
+        return scale
+    }
+
     override fun shouldBackButtonBeMappedToEscape() = true
     override fun shouldEnforceCharBasedInput() = false
     override fun shouldUseCtrlSpaceWorkaround() = false
@@ -143,7 +218,15 @@ class SshTerminalSession(
     override fun readShiftKey() = false
     override fun readFnKey() = false
     override fun onCodePoint(codePoint: Int, ctrlDown: Boolean, session: SshSession) = false
-    override fun onEmulatorSet() { terminalView?.requestFocus() }
+    override fun onEmulatorSet() {
+        terminalView?.requestFocus()
+        // Raise the keyboard once when the emulator first goes live so the
+        // user can type immediately (matches Conduit's autofocus). Guarded so
+        // later resize/updateSize re-entries don't keep yanking it up.
+        if (keyboardAutoShown.compareAndSet(false, true)) {
+            terminalView?.post { terminalView?.let { raiseKeyboard(it) } }
+        }
+    }
 
     // ---- TerminalSessionClient ----
     override fun logError(tag: String, message: String) {}

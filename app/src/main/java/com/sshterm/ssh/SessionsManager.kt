@@ -3,12 +3,13 @@ package com.sshterm.ssh
 import android.content.Context
 import androidx.compose.runtime.mutableStateListOf
 import com.sshterm.data.Host
+import com.sshterm.fido.SecurityKeyAuthenticator
 import com.termux.view.TerminalView
 
-/** A live terminal session (one SSH connection) kept alive across tab switches. */
+/** A live terminal session (one SSH/Mosh connection) kept alive across tab switches. */
 class LiveSession(
     var host: Host,
-    val session: SshTerminalSession,
+    val session: TerminalBackend,
     val view: TerminalView,
 )
 
@@ -27,17 +28,29 @@ object SessionsManager {
         host: Host,
         onConnected: () -> Unit,
         onError: (String) -> Unit,
+        securityKeyAuth: SecurityKeyAuthenticator? = null,
     ): LiveSession {
         active.firstOrNull { it.host.id == host.id }?.let {
             it.host = host // refresh host data (e.g. edited snippets)
             return it
         }
-        val session = SshTerminalSession(host, object : SshTerminalSession.Callbacks {
-            override fun onConnected() { onConnected() }
-            override fun onDisconnected() {}
-            override fun onError(message: String) { onError(message) }
-        })
+        val session: TerminalBackend = if (host.useMosh) {
+            MoshTerminalSession(context, host, object : MoshTerminalSession.Callbacks {
+                override fun onConnected() { onConnected() }
+                override fun onDisconnected() {}
+                override fun onError(message: String) { onError(message) }
+            }, securityKeyAuth)
+        } else {
+            SshTerminalSession(host, object : SshTerminalSession.Callbacks {
+                override fun onConnected() { onConnected() }
+                override fun onDisconnected() {}
+                override fun onError(message: String) { onError(message) }
+            }, securityKeyAuth)
+        }
         val view = TerminalView(context, null)
+        // Create the renderer immediately so attachSession (which may run
+        // before the Compose setTextSize LaunchedEffect) never sees mRenderer==null.
+        view.setTextSize(com.sshterm.data.SettingsStore.settings.terminalFontSize.toInt())
         val live = LiveSession(host, session, view)
         active.add(live)
         session.connect(view)

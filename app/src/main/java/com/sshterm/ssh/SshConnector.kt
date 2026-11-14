@@ -4,8 +4,12 @@ import com.sshterm.data.AuthMethod
 import com.sshterm.data.Host
 import com.sshterm.data.SettingsStore
 import com.sshterm.data.TrustedKey
+import com.sshterm.fido.FidoException
+import com.sshterm.fido.SecurityKeyAuthenticator
+import com.sshterm.fido.SkKey
 import net.schmizz.sshj.SSHClient
 import net.schmizz.sshj.transport.verification.HostKeyVerifier
+import net.schmizz.sshj.userauth.UserAuthException
 import net.schmizz.sshj.userauth.keyprovider.OpenSSHKeyFile
 import net.schmizz.sshj.userauth.password.PasswordFinder
 import net.schmizz.sshj.userauth.password.Resource
@@ -21,7 +25,7 @@ import android.util.Base64
  */
 object SshConnector {
 
-    fun connect(host: Host): SSHClient {
+    fun connect(host: Host, securityKeyAuth: SecurityKeyAuthenticator? = null): SSHClient {
         // Android's stripped BouncyCastle (the "BC" provider) lacks X25519, so
         // sshj's curve25519-sha256 always fails here. Drop it from the KEX list
         // and negotiate ecdh-sha2-nistp256 / diffie-hellman instead.
@@ -43,8 +47,48 @@ object SshConnector {
                 })
                 c.authPublickey(host.username, kf)
             }
+            AuthMethod.hardwareKey -> authWithSecurityKey(c, host, securityKeyAuth)
         }
         return c
+    }
+
+    /**
+     * Tries each configured hardware key in order. A key that isn't on the
+     * token (NO_CREDENTIALS) is retryable and moves on to the next; any other
+     * FIDO error (cancel, wrong PIN, transport) aborts immediately.
+     */
+    private fun authWithSecurityKey(
+        c: SSHClient,
+        host: Host,
+        securityKeyAuth: SecurityKeyAuthenticator?,
+    ) {
+        val auth = securityKeyAuth
+            ?: throw UserAuthException("硬件密钥认证未初始化")
+        val keys = host.effectiveHardwareKeys
+        if (keys.isEmpty()) throw UserAuthException("未配置任何有效的硬件密钥")
+        var lastError: UserAuthException? = null
+        for (hw in keys) {
+            val skKey = try {
+                SkKey.parseStub(hw.privateKey)
+            } catch (e: Exception) {
+                throw UserAuthException("解析安全密钥“${hw.label.ifBlank { hw.id }}”失败: ${e.message}", e)
+            }
+            try {
+                c.auth(host.username, auth.authMethod(skKey))
+                return
+            } catch (e: UserAuthException) {
+                val fido = (e.cause as? FidoException) ?: (e.cause?.cause as? FidoException)
+                if (fido?.retryable == true) {
+                    lastError = e
+                    continue
+                }
+                throw e
+            }
+        }
+        throw UserAuthException(
+            "所有硬件密钥均未通过认证(请确认密钥已插入/贴近)",
+            lastError,
+        )
     }
 }
 

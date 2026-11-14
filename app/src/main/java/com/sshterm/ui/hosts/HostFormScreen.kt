@@ -16,12 +16,16 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBack
+import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Check
+import androidx.compose.material.icons.rounded.Delete
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.SegmentedButton
@@ -43,7 +47,9 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.sshterm.data.AuthMethod
+import com.sshterm.data.HardwareKey
 import com.sshterm.data.Host
+import com.sshterm.fido.SkKey
 import com.sshterm.ui.components.ConduitBackdrop
 import com.sshterm.ui.theme.Palette
 import java.util.UUID
@@ -62,6 +68,8 @@ fun HostFormScreen(
     var password by remember { mutableStateOf(existing?.password ?: "") }
     var privateKey by remember { mutableStateOf(existing?.privateKey ?: "") }
     var passphrase by remember { mutableStateOf(existing?.passphrase ?: "") }
+    var hardwareKeys by remember { mutableStateOf(existing?.hardwareKeys ?: emptyList()) }
+    var showAddKey by remember { mutableStateOf(false) }
     var tagsText by remember { mutableStateOf(existing?.tags?.joinToString(", ") ?: "") }
     var useMosh by remember { mutableStateOf(existing?.useMosh ?: false) }
 
@@ -128,25 +136,34 @@ fun HostFormScreen(
                 Text("Authentication", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.W800)
                 Spacer(Modifier.height(8.dp))
                 SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth()) {
-                    listOf(AuthMethod.password, AuthMethod.privateKey).forEachIndexed { i, m ->
+                    val methods = listOf(AuthMethod.password, AuthMethod.privateKey, AuthMethod.hardwareKey)
+                    methods.forEachIndexed { i, m ->
                         SegmentedButton(
                             selected = authMethod == m,
                             onClick = { authMethod = m },
-                            shape = SegmentedButtonDefaults.itemShape(i, 2),
+                            shape = SegmentedButtonDefaults.itemShape(i, methods.size),
                             colors = SegmentedButtonDefaults.colors(
                                 activeContainerColor = Palette.accent.copy(alpha = 0.16f),
                                 activeContentColor = Palette.accent,
                                 inactiveContainerColor = Palette.panel,
                                 inactiveContentColor = Palette.muted,
                             ),
-                        ) { Text(if (m == AuthMethod.password) "Password" else "Private key") }
+                        ) {
+                            Text(
+                                when (m) {
+                                    AuthMethod.password -> "Password"
+                                    AuthMethod.privateKey -> "Key"
+                                    AuthMethod.hardwareKey -> "SK"
+                                },
+                            )
+                        }
                     }
                 }
 
                 if (authMethod == AuthMethod.password) {
                     Spacer(Modifier.height(14.dp))
                     FormField("Password", password, { password = it }, isPassword = true, placeholder = "••••••••")
-                } else {
+                } else if (authMethod == AuthMethod.privateKey) {
                     Spacer(Modifier.height(14.dp))
                     OutlinedTextField(
                         value = privateKey,
@@ -159,6 +176,15 @@ fun HostFormScreen(
                     )
                     Spacer(Modifier.height(14.dp))
                     FormField("Key passphrase", passphrase, { passphrase = it }, isPassword = true)
+                } else {
+                    Spacer(Modifier.height(14.dp))
+                    HardwareKeySection(
+                        keys = hardwareKeys,
+                        onAddClick = { showAddKey = true },
+                        onDelete = { id ->
+                            hardwareKeys = hardwareKeys.filterNot { it.id == id }
+                        },
+                    )
                 }
 
                 Spacer(Modifier.height(18.dp))
@@ -169,7 +195,7 @@ fun HostFormScreen(
                     Column(Modifier.weight(1f)) {
                         Text("Use Mosh", color = Palette.foreground, fontSize = 14.sp, fontWeight = FontWeight.W600)
                         Text(
-                            "Mosh support isn't bundled in this build — connections fall back to SSH.",
+                            "Mosh uses a bundled client and needs mosh-server installed on the remote.",
                             color = Palette.subtle,
                             fontSize = 11.5.sp,
                         )
@@ -193,6 +219,7 @@ fun HostFormScreen(
                                 password = if (authMethod == AuthMethod.password) password else "",
                                 privateKey = if (authMethod == AuthMethod.privateKey) privateKey else "",
                                 passphrase = passphrase,
+                                hardwareKeys = if (authMethod == AuthMethod.hardwareKey) hardwareKeys else emptyList(),
                                 tags = tags,
                                 connectionTimeoutSeconds = existing?.connectionTimeoutSeconds ?: 12,
                                 lastConnectedAt = existing?.lastConnectedAt,
@@ -222,6 +249,70 @@ fun HostFormScreen(
                 )
                 Spacer(Modifier.height(24.dp))
             }
+        }
+    }
+
+    if (showAddKey) {
+        AddHardwareKeyDialog(
+            onDismiss = { showAddKey = false },
+            onAdd = { key ->
+                hardwareKeys = hardwareKeys + key
+                showAddKey = false
+            },
+        )
+    }
+}
+
+@Composable
+private fun HardwareKeySection(
+    keys: List<HardwareKey>,
+    onAddClick: () -> Unit,
+    onDelete: (String) -> Unit,
+) {
+    Column(Modifier.fillMaxWidth()) {
+        if (keys.isEmpty()) {
+            Text(
+                "未添加硬件安全密钥。用 ssh-keygen -t ed25519-sk 在电脑上生成后导入。",
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.muted,
+            )
+        } else {
+            keys.forEachIndexed { i, key ->
+                if (i > 0) HorizontalDivider(color = Palette.hairline)
+                val parsed = runCatching { SkKey.parseStub(key.privateKey) }.getOrNull()
+                Row(
+                    Modifier.fillMaxWidth().padding(vertical = 8.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                ) {
+                    Column(Modifier.weight(1f)) {
+                        Text(
+                            key.label.ifBlank { parsed?.comment?.ifBlank { null } ?: "Security key" },
+                            color = Palette.foreground,
+                            fontSize = 14.sp,
+                            fontWeight = FontWeight.W600,
+                        )
+                        Text(
+                            parsed?.let { "${if (it.isEd25519) "Ed25519 SK" else "ECDSA SK"} • ${it.fingerprintSha256}" }
+                                ?: "无法解析密钥",
+                            color = Palette.subtle,
+                            fontSize = 11.5.sp,
+                            maxLines = 1,
+                        )
+                    }
+                    IconButton(onClick = { onDelete(key.id) }) {
+                        Icon(Icons.Rounded.Delete, "Remove", tint = Palette.muted)
+                    }
+                }
+            }
+        }
+        Spacer(Modifier.height(10.dp))
+        OutlinedButton(
+            onClick = onAddClick,
+            modifier = Modifier.fillMaxWidth(),
+            shape = RoundedCornerShape(12.dp),
+        ) {
+            Icon(Icons.Rounded.Add, null, modifier = Modifier.padding(end = 6.dp))
+            Text("Add security key")
         }
     }
 }

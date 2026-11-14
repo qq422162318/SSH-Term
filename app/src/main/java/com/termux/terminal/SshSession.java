@@ -14,6 +14,21 @@ public class SshSession extends TerminalOutput {
     private final Session.Shell mShell;
     private final SshSessionListener mListener;
 
+    /**
+     * All writes are serialized onto one background thread. sshj's
+     * ChannelOutputStream buffers into a 256-byte DataBuffer and only transmits
+     * on flush(); doing that from the Android main thread throws
+     * NetworkOnMainThreadException (the flush performs a real socket write),
+     * and concurrent writers corrupt the shared buffer (ArrayIndexOutOfBounds
+     * with dstPos=-4). A single writer thread fixes both.
+     */
+    private final java.util.concurrent.ExecutorService mWriter =
+        java.util.concurrent.Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "ssh-writer");
+            t.setDaemon(true);
+            return t;
+        });
+
     public interface SshSessionListener {
         void onEmulatorChanged();
         void onClipboardCopy(String text);
@@ -42,9 +57,19 @@ public class SshSession extends TerminalOutput {
     public void updateSize(int columns, int rows, int cellWidthPixels, int cellHeightPixels) {
         mEmulator.resize(columns, rows, cellWidthPixels, cellHeightPixels);
         if (mShell != null) {
-            try { mShell.changeWindowDimensions(columns, rows, cellWidthPixels, cellHeightPixels); }
-            catch (Exception e) { }
+            // window-change is a control packet (a network write); offload off
+            // the main thread like every other channel write.
+            final Session.Shell shell = mShell;
+            mWriter.execute(() -> {
+                try { shell.changeWindowDimensions(columns, rows, cellWidthPixels, cellHeightPixels); }
+                catch (Exception e) { }
+            });
         }
+    }
+
+    /** Stop accepting writes; call from the session's disconnect path. */
+    public void shutdown() {
+        mWriter.shutdown();
     }
 
     /** Send a Unicode code point (e.g. a key) to the shell. */
@@ -55,8 +80,22 @@ public class SshSession extends TerminalOutput {
     }
 
     @Override public void write(byte[] data, int offset, int count) {
-        try { if (mShell != null) mShell.getOutputStream().write(data, offset, count); }
-        catch (Exception e) { }
+        // Copy the caller's array: the emulator reuses its buffer, and the
+        // write now happens asynchronously on the writer thread.
+        final byte[] copy = Arrays.copyOfRange(data, offset, offset + count);
+        mWriter.execute(() -> {
+            try {
+                if (mShell != null) {
+                    java.io.OutputStream out = mShell.getOutputStream();
+                    out.write(copy);
+                    out.flush();
+                } else {
+                    com.sshterm.util.CrashLogger.INSTANCE.log("sshterm-write.log", "write " + copy.length + " bytes -> shell is NULL\n");
+                }
+            } catch (Exception e) {
+                com.sshterm.util.CrashLogger.INSTANCE.log("sshterm-write.log", "write " + copy.length + " bytes FAILED: " + e + "\n");
+            }
+        });
     }
     @Override public void titleChanged(String oldTitle, String newTitle) {
         if (mListener != null) mListener.onTitleChanged(newTitle);

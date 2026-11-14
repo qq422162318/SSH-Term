@@ -30,6 +30,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         ensureFullBouncyCastle()
         ClipboardHelper.init(this)
         com.sshterm.data.SettingsStore.init(this)
+        com.sshterm.fido.FidoBridge.init(this)
         setContent {
             SshTermTheme {
                 val lockEnabled = com.sshterm.data.SettingsStore.settings.appLockEnabled
@@ -47,6 +48,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         super.onDestroy()
         // Disconnect any live SSH sessions when the activity goes away.
         com.sshterm.ssh.SessionsManager.closeAll()
+        com.sshterm.fido.FidoBridge.shutdown()
     }
 }
 
@@ -110,6 +112,21 @@ private fun AppNav() {
     var snippetsHost by remember { mutableStateOf<Host?>(null) }
 
     val hosts by viewModel.hosts.collectAsState()
+
+    // Hardware security-key auth: opens a USB/NFC transport and prompts for a
+    // PIN via FidoBridge (which delegates to this activity).
+    val securityKeyAuth = remember {
+        com.sshterm.fido.SecurityKeyAuthenticator(
+            opener = com.sshterm.fido.SkTransportOpener { com.sshterm.fido.FidoBridge.openTransport() },
+            pinProvider = object : com.sshterm.fido.SkPinProvider {
+                override fun requestPin(key: com.sshterm.fido.SkKey): CharArray? =
+                    com.sshterm.fido.FidoBridge.promptPin(key)
+                override fun onStatus(message: String) {
+                    com.sshterm.fido.FidoBridge.status(message)
+                }
+            },
+        )
+    }
 
     val importLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
         androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
@@ -219,6 +236,7 @@ private fun AppNav() {
             viewModel = viewModel,
             onBack = { connectingHost = null },
             onEditSnippets = { snippetsHost = it },
+            securityKeyAuth = securityKeyAuth,
         )
         showForm -> HostFormScreen(
             existing = editingHost,
