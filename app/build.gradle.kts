@@ -1,7 +1,23 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
+}
+
+// Keystore location and passwords live in signing/release.properties, which is
+// git-ignored. Leaving the file out still builds, just unsigned.
+fun com.android.build.api.dsl.ApkSigningConfig.configureReleaseSigning() {
+    val props = Properties()
+    val f = rootProject.file("signing/release.properties")
+    if (f.exists()) {
+        f.inputStream().use { stream -> props.load(stream) }
+    }
+    storeFile = props.getProperty("storeFile")?.let { path: String -> rootProject.file(path) }
+    storePassword = props.getProperty("storePassword")
+    keyAlias = props.getProperty("keyAlias")
+    keyPassword = props.getProperty("keyPassword")
 }
 
 android {
@@ -11,11 +27,17 @@ android {
         applicationId = "com.sshterm"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        versionCode = 2
+        versionName = "1.1"
+    }
+    signingConfigs {
+        create("release") { configureReleaseSigning() }
     }
     buildTypes {
-        release { isMinifyEnabled = false }
+        release {
+            isMinifyEnabled = false
+            signingConfig = signingConfigs.getByName("release")
+        }
     }
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
