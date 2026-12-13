@@ -35,7 +35,8 @@ import com.sshterm.data.TerminalEnterSequence
 import com.sshterm.ssh.TerminalBackend
 import com.sshterm.ui.theme.Palette
 
-private const val KEY_H = 36
+private const val KEY_H = 38
+private const val KEY_FONT = 13.5f
 
 @Composable
 fun TerminalKeyboardBar(
@@ -57,6 +58,7 @@ fun TerminalKeyboardBar(
             .padding(horizontal = 8.dp, vertical = 7.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        Key("/") { send(session, byteArrayOf(0x2f)) }
         Key("Esc") { send(session, ESC) }
         ToggleKey("Ctrl", ctrl) {
             ctrl = !ctrl; session?.setCtrlLatch(ctrl)
@@ -69,7 +71,6 @@ fun TerminalKeyboardBar(
         Key("↓") { send(session, DOWN) }
         Key("←") { send(session, LEFT) }
         Key("→") { send(session, RIGHT) }
-        Key("/") { send(session, byteArrayOf(0x2f)) }
         Key("-") { send(session, byteArrayOf(0x2d)) }
         Key("|") { send(session, byteArrayOf(0x7c)) }
         Key("Paste") { send(session, com.sshterm.util.ClipboardHelper.paste()?.toByteArray() ?: byteArrayOf()) }
@@ -109,7 +110,7 @@ private fun SnipMenu(
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text("Snip", color = Palette.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.W700)
+            Text("Snip", color = Palette.foreground, fontSize = KEY_FONT.sp, fontWeight = FontWeight.W700)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             if (visible.isEmpty()) {
@@ -145,7 +146,7 @@ private fun Key(label: String, onClick: () -> Unit) {
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = Palette.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.W700)
+        Text(label, color = Palette.foreground, fontSize = KEY_FONT.sp, fontWeight = FontWeight.W700)
     }
 }
 
@@ -164,7 +165,7 @@ private fun ToggleKey(label: String, selected: Boolean, onClick: () -> Unit) {
             .padding(horizontal = 10.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = fg, fontSize = 12.5.sp, fontWeight = FontWeight.W800, letterSpacing = 0.4.sp)
+        Text(label, color = fg, fontSize = KEY_FONT.sp, fontWeight = FontWeight.W800, letterSpacing = 0.4.sp)
     }
 }
 
@@ -182,7 +183,7 @@ private fun FnMenu(session: TerminalBackend?) {
                 .padding(horizontal = 10.dp),
             contentAlignment = Alignment.Center,
         ) {
-            Text("Fn", color = Palette.foreground, fontSize = 12.5.sp, fontWeight = FontWeight.W700)
+            Text("Fn", color = Palette.foreground, fontSize = KEY_FONT.sp, fontWeight = FontWeight.W700)
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             F1_F12.forEachIndexed { i, seq ->

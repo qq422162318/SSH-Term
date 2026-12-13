@@ -1,5 +1,6 @@
 package com.sshterm.ui.terminal
 
+import android.view.ViewGroup
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -140,7 +141,7 @@ fun TerminalScreen(
                 IconButton(onClick = {
                     val target = active?.host ?: host
                     SessionsManager.close(target.id)
-                    SessionsManager.open(context, target, { error = null }, { error = it })
+                    SessionsManager.open(context, target, { error = null }, { error = it }, securityKeyAuth)
                     activeId = target.id
                 }) {
                     Icon(Icons.Rounded.Refresh, "Reconnect", tint = Palette.foreground)
@@ -183,8 +184,22 @@ fun TerminalScreen(
                 // the right TerminalView instance.
                 androidx.compose.runtime.key(view) {
                     AndroidView(
-                        factory = { view },
+                        factory = {
+                            // The TerminalView is owned by SessionsManager and
+                            // outlives this composition (tab/screen switches,
+                            // background+return). A view still parented to a
+                            // previous (disposed) holder cannot be re-added —
+                            // Compose either throws "already has a parent" or
+                            // silently renders blank, which is the frozen
+                            // terminal after returning. Detach it first.
+                            (view.parent as? ViewGroup)?.removeView(view)
+                            view
+                        },
                         modifier = Modifier.fillMaxSize(),
+                        update = { it.requestLayout() },
+                        // Drop the view from the holder on dispose so the next
+                        // entry can re-attach it cleanly.
+                        onRelease = { (it.parent as? ViewGroup)?.removeView(it) },
                     )
                 }
             }

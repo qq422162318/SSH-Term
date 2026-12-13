@@ -106,6 +106,9 @@ class SshTerminalSession(
                     "sshterm-connect-error.log",
                     "${host.endpoint}\n${e.stackTraceToString()}\nCaused by: ${e.cause?.stackTraceToString()}\n",
                 )
+                // Release the (possibly already-connected) transport, or the
+                // server keeps a half-open session and refuses the retry.
+                runCatching { clientLocal?.close() }
                 mainHandler.post {
                     callbacks.onError(e.message ?: e.javaClass.simpleName)
                 }

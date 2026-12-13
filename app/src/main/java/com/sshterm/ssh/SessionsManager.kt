@@ -34,24 +34,28 @@ object SessionsManager {
             it.host = host // refresh host data (e.g. edited snippets)
             return it
         }
+        var live: LiveSession? = null
         val session: TerminalBackend = if (host.useMosh) {
             MoshTerminalSession(context, host, object : MoshTerminalSession.Callbacks {
                 override fun onConnected() { onConnected() }
                 override fun onDisconnected() {}
-                override fun onError(message: String) { onError(message) }
+                // Drop the dead session so a Retry creates a fresh one instead of
+                // returning this one (which never reconnects) — that is what left
+                // the terminal black after a first failed connect.
+                override fun onError(message: String) { live?.let { active.remove(it) }; onError(message) }
             }, securityKeyAuth)
         } else {
             SshTerminalSession(host, object : SshTerminalSession.Callbacks {
                 override fun onConnected() { onConnected() }
                 override fun onDisconnected() {}
-                override fun onError(message: String) { onError(message) }
+                override fun onError(message: String) { live?.let { active.remove(it) }; onError(message) }
             }, securityKeyAuth)
         }
         val view = TerminalView(context, null)
         // Create the renderer immediately so attachSession (which may run
         // before the Compose setTextSize LaunchedEffect) never sees mRenderer==null.
         view.setTextSize(com.sshterm.data.SettingsStore.settings.terminalFontSize.toInt())
-        val live = LiveSession(host, session, view)
+        live = LiveSession(host, session, view)
         active.add(live)
         session.connect(view)
         return live

@@ -112,6 +112,11 @@ class MoshTerminalSession(
                     "${h.endpoint}\n${e.stackTraceToString()}\nCaused by: ${e.cause?.stackTraceToString()}\n",
                 )
                 if (fd >= 0) MoshPty.close(fd, pid)
+                // The SSH control connection to mosh-server must go too, or the
+                // server keeps the session and refuses the retry.
+                runCatching { sshClient?.close() }
+                sshClient = null
+                masterFd = -1; childPid = -1
                 mainHandler.post { callbacks.onError(e.message ?: e.javaClass.simpleName) }
             }
         }.apply { isDaemon = true; name = "mosh-connect" }.start()
