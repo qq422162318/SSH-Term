@@ -8,8 +8,16 @@
          timer actually fires with the screen off. -->
     <uses-permission android:name="android.permission.WAKE_LOCK"/>
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE"/>
+    <!-- dataSync is still needed on Android 10-13 (no specialUse there); on 14+
+         specialUse is what we actually request, because dataSync foreground
+         services are capped at 6 hours per day on Android 15 - far shorter than
+         a shell session someone leaves open. -->
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC"/>
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE"/>
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+    <!-- Doze cuts the network off, which kills an idle SSH socket. Asking to be
+         exempted is the only thing that stops that (and the OEM task killers). -->
+    <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS"/>
     <uses-feature android:name="android.hardware.usb.host" android:required="false"/>
     <uses-feature android:name="android.hardware.nfc" android:required="false"/>
     <application
@@ -28,6 +36,13 @@
         <service
             android:name=".ssh.SessionKeepAliveService"
             android:exported="false"
-            android:foregroundServiceType="dataSync"/>
+            android:stopWithTask="false"
+            android:foregroundServiceType="dataSync|specialUse">
+            <!-- Required for the specialUse type on Android 14+: the platform
+                 shows this string in the FGS "app is running" details. -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="Keeps an interactive SSH terminal session connected while the app is in the background"/>
+        </service>
     </application>
 </manifest>

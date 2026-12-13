@@ -47,11 +47,11 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // Sessions live in SessionsManager, not in this activity: they have to
-        // survive a configuration change and the system destroying the activity
-        // while the app is backgrounded (that teardown was forcing a manual
-        // reconnect). Only a real finish closes them.
-        if (isFinishing) com.sshterm.ssh.SessionsManager.closeAll()
+        // Sessions live in SessionsManager and are deliberately *not* closed
+        // here. The keep-alive foreground service owns them now, and tearing
+        // them down on every activity destroy (config change, task removal,
+        // system reclaim) is what made returning to the app reconnect. They are
+        // closed by the tab's close button or by the notification action.
         com.sshterm.fido.FidoBridge.shutdown()
     }
 
@@ -129,6 +129,18 @@ private fun AppNav() {
     var snippetsHost by remember { mutableStateOf<Host?>(null) }
 
     val hosts by viewModel.hosts.collectAsState()
+
+    // Cold start after Android killed the process while the app was backgrounded:
+    // SessionsManager is empty again, so re-open the terminal that was on screen
+    // instead of dropping the user back on the host list (that list, followed by
+    // a manual tap, is what "every return is a reconnect" looked like).
+    var restoredLast by remember { mutableStateOf(false) }
+    androidx.compose.runtime.LaunchedEffect(hosts) {
+        if (restoredLast || hosts.isEmpty()) return@LaunchedEffect
+        restoredLast = true
+        val lastId = com.sshterm.ssh.SessionsManager.lastHostId(context) ?: return@LaunchedEffect
+        hosts.firstOrNull { it.id == lastId }?.let { connectingHost = it }
+    }
 
     // Hardware security-key auth: opens a USB/NFC transport and prompts for a
     // PIN via FidoBridge (which delegates to this activity).

@@ -86,6 +86,13 @@ fun TerminalScreen(
         sessionOpened = true
     }
 
+    // Ask once, from the foreground, to be exempt from battery optimisation:
+    // Doze suspends the network and that alone kills an idle SSH socket even
+    // though the keep-alive service is running.
+    LaunchedEffect(Unit) {
+        com.sshterm.ssh.KeepAlivePermissions.requestBatteryExemptionOnce(context)
+    }
+
     val sessions = SessionsManager.active
     val sessionIds = sessions.map { it.host.id }
     val active = sessions.firstOrNull { it.host.id == activeId }
