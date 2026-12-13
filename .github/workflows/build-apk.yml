@@ -11,6 +11,8 @@ jobs:
   apk:
     name: Assemble debug APK
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v5
 
@@ -59,3 +61,20 @@ jobs:
           path: out/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      # Artifacts need a GitHub login to download; release assets do not, so the
+      # rolling "latest" release is how the APK can be fetched straight to a
+      # phone browser.
+      - name: Publish APK to the latest release
+        if: github.event_name != 'pull_request'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: latest
+          name: Latest debug build
+          body: |
+            Debug APK built from `${{ github.sha }}` (${{ github.ref_name }}).
+          files: out/*.apk
+          prerelease: true
+          make_latest: false
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
