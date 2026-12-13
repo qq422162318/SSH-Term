@@ -65,6 +65,18 @@ class SshTerminalSession(
     override val isCtrlLatch: Boolean get() = ctrlLatch
     override val isAltLatch: Boolean get() = altLatch
 
+    /**
+     * The reader only flips [connected] once it actually sees EOF, which can lag
+     * behind reality by up to one keepalive interval. Ask sshj directly whether
+     * the transport is still running so the UI can show "disconnected" as soon
+     * as the app returns to the foreground.
+     */
+    override fun checkAlive(): Boolean {
+        if (!connected.get()) return false
+        val c = client ?: return false
+        return runCatching { c.isConnected }.getOrDefault(false)
+    }
+
     override fun setCtrlLatch(on: Boolean) { ctrlLatch = on }
     override fun setAltLatch(on: Boolean) { altLatch = on }
 
@@ -145,10 +157,15 @@ class SshTerminalSession(
     }
 
     override fun write(data: ByteArray) {
-        if (sshSession == null) {
-            com.sshterm.util.CrashLogger.log("sshterm-write.log", "session.write(${data.size}) -> sshSession NULL\n")
+        val sess = sshSession
+        // Writing into a closed channel throws (and the exception would surface
+        // as a crash from the IME thread). Dropping the bytes is the right
+        // behaviour here: the terminal is dead and the banner says so.
+        if (sess == null || !connected.get()) {
+            com.sshterm.util.CrashLogger.log("sshterm-write.log", "session.write(${data.size}) -> not connected\n")
+            return
         }
-        sshSession?.write(data, 0, data.size)
+        runCatching { sess.write(data, 0, data.size) }
     }
 
     override fun requestResize() { terminalView?.updateSize() }

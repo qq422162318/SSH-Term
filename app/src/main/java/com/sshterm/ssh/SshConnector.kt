@@ -25,6 +25,9 @@ import android.util.Base64
  */
 object SshConnector {
 
+    /** Seconds between SSH keepalives; see the note in [connect]. */
+    private const val KEEPALIVE_SECONDS = 15
+
     fun connect(host: Host, securityKeyAuth: SecurityKeyAuthenticator? = null): SSHClient {
         // Android's stripped BouncyCastle (the "BC" provider) lacks X25519, so
         // sshj's curve25519-sha256 always fails here. Drop it from the KEX list
@@ -37,6 +40,17 @@ object SshConnector {
         c.addHostKeyVerifier(TrustPromptVerifier(host))
         c.connectTimeout = host.connectionTimeoutSeconds * 1000
         c.connect(host.host, host.port)
+
+        // Keepalive is what makes a backgrounded session survive. Carriers drop
+        // idle TCP flows after a minute or two of silence, and a dropped socket
+        // is indistinguishable from an idle one: the reader blocks in read()
+        // forever and keystrokes disappear into it, which is the "frozen
+        // terminal after switching back" symptom. sshj sends an SSH-level
+        // keepalive every N seconds and, when the peer stops answering, calls
+        // transport.die() — the reader then gets EOF and the UI flips to
+        // "disconnected". 15s sits comfortably under the usual NAT timeouts.
+        runCatching { c.connection.keepAlive.keepAliveInterval = KEEPALIVE_SECONDS }
+
         when (host.authMethod) {
             AuthMethod.password -> c.authPassword(host.username, host.password)
             AuthMethod.privateKey -> {

@@ -41,9 +41,10 @@ data class HardwareKey(
 /**
  * A saved SSH host. Mirrors Conduit's SavedHost but trimmed to what this
  * app needs (no tmux / local-shell / predictive echo).
- * Mosh fields are kept for backup compatibility; the bundled mosh client
- * requires mosh-server on the remote and falls back to SSH on error,
- * so Mosh hosts connect over SSH with a notice.
+ *
+ * The old Mosh fields are gone: the bundled mosh client (22 MB of assets plus
+ * a JNI pty helper) was removed, and any useMosh/moshLocale/moshPorts keys in
+ * older backups are simply ignored on import.
  */
 data class Host(
     val id: String,
@@ -60,9 +61,6 @@ data class Host(
     val connectionTimeoutSeconds: Int = 12,
     val lastConnectedAt: Long? = null,
     val snippets: List<Snippet> = emptyList(),
-    val useMosh: Boolean = false,
-    val moshLocale: String = "C.UTF-8",
-    val moshPorts: String = "",
 ) {
     val isValid: Boolean
         get() = id.isNotEmpty() &&
@@ -97,9 +95,6 @@ data class Host(
         put("connectionTimeoutSeconds", connectionTimeoutSeconds)
         put("lastConnectedAt", lastConnectedAt ?: JSONObject.NULL)
         put("snippets", JSONArray().apply { snippets.forEach { put(it.toJson()) } })
-        put("useMosh", useMosh)
-        put("moshLocale", moshLocale)
-        put("moshPorts", moshPorts)
     }
 
     companion object {
@@ -132,9 +127,6 @@ data class Host(
                 lastConnectedAt = if (json.isNull("lastConnectedAt")) null
                 else json.optLong("lastConnectedAt", 0).takeIf { it != 0L },
                 snippets = Snippet.listFromJson(json.optJSONArray("snippets")),
-                useMosh = json.optBoolean("useMosh", false),
-                moshLocale = json.optString("moshLocale", "C.UTF-8"),
-                moshPorts = json.optString("moshPorts", ""),
             )
         }
     }

@@ -21,6 +21,7 @@ import androidx.compose.material.icons.automirrored.rounded.ArrowBack
 import androidx.compose.material.icons.rounded.Add
 import androidx.compose.material.icons.rounded.Bolt
 import androidx.compose.material.icons.rounded.Close
+import androidx.compose.material.icons.rounded.CloudOff
 import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -30,6 +31,7 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
@@ -38,15 +40,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import com.sshterm.data.Host
 import com.sshterm.data.SettingsStore
 import com.sshterm.ssh.LiveSession
+import com.sshterm.ssh.SessionState
 import com.sshterm.ssh.SessionsManager
 import com.sshterm.ui.hosts.HostsViewModel
 import com.sshterm.ui.theme.Palette
@@ -84,6 +90,44 @@ fun TerminalScreen(
     val sessionIds = sessions.map { it.host.id }
     val active = sessions.firstOrNull { it.host.id == activeId }
         ?: sessions.firstOrNull()
+
+    // Drop the dead backend (and its TerminalView) and open a fresh one for the
+    // same host. Used by the top-bar button and by the disconnected banner.
+    fun reconnect() {
+        val target = active?.host ?: host
+        error = null
+        SessionsManager.close(target.id)
+        SessionsManager.open(context, target, { error = null }, { error = it }, securityKeyAuth)
+        activeId = target.id
+    }
+
+    // Coming back from the background: re-probe the transport (the keepalive may
+    // have torn it down while we were away), give the view its focus and a
+    // repaint, and reconnect once if the link is gone. Without the focus/repaint
+    // the terminal looks alive but swallows every keystroke.
+    var autoReconnectDone by remember(active?.session) { mutableStateOf(false) }
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, active?.session) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                SessionsManager.revalidate()
+                val view = active?.view
+                view?.post {
+                    view.requestFocus()
+                    view.invalidate()
+                }
+                if (active?.state == SessionState.DISCONNECTED && !autoReconnectDone) {
+                    autoReconnectDone = true
+                    reconnect()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    LaunchedEffect(active?.state) {
+        if (active?.state == SessionState.CONNECTED) autoReconnectDone = false
+    }
 
     // A removed selection must never leave the terminal waiting for a closed host.
     LaunchedEffect(sessionOpened, sessionIds, activeId) {
@@ -138,12 +182,7 @@ fun TerminalScreen(
                 IconButton(onClick = { active?.host?.let { onEditSnippets(it) } }) {
                     Icon(Icons.Rounded.Bolt, "Snippets", tint = Palette.foreground)
                 }
-                IconButton(onClick = {
-                    val target = active?.host ?: host
-                    SessionsManager.close(target.id)
-                    SessionsManager.open(context, target, { error = null }, { error = it }, securityKeyAuth)
-                    activeId = target.id
-                }) {
+                IconButton(onClick = { reconnect() }) {
                     Icon(Icons.Rounded.Refresh, "Reconnect", tint = Palette.foreground)
                 }
             }
@@ -174,7 +213,43 @@ fun TerminalScreen(
             }
         }
 
-        // Mosh is bundled; connection errors surface via the error panel below.
+        // Disconnected banner. The session and its scrollback stay in the tab
+        // strip, so the connection can be restored in place instead of the
+        // terminal silently swallowing input.
+        if (active != null && active.state == SessionState.DISCONNECTED) {
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .background(Palette.danger.copy(alpha = 0.16f))
+                    .padding(horizontal = 12.dp, vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Icon(
+                    Icons.Rounded.CloudOff,
+                    "Disconnected",
+                    tint = Palette.danger,
+                    modifier = Modifier.size(16.dp),
+                )
+                Spacer(Modifier.size(8.dp))
+                Column(Modifier.weight(1f)) {
+                    Text("已断联", color = Palette.danger, fontSize = 13.sp, fontWeight = FontWeight.W700)
+                    Text(
+                        active.error ?: "连接已断开（后台时网络中断或服务端超时）",
+                        color = Palette.muted,
+                        fontSize = 11.sp,
+                        maxLines = 2,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+                Button(
+                    onClick = { reconnect() },
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Palette.accent,
+                        contentColor = Palette.canvas,
+                    ),
+                ) { Text("重连", fontSize = 12.sp) }
+            }
+        }
 
         // Terminal surface
         Box(Modifier.weight(1f).fillMaxWidth()) {
@@ -279,6 +354,15 @@ private fun SessionTab(
             .padding(start = 12.dp, end = 4.dp, top = 6.dp, bottom = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
+        // Red dot marks a tab whose connection dropped.
+        if (live.state == SessionState.DISCONNECTED) {
+            Box(
+                Modifier
+                    .size(6.dp)
+                    .background(Palette.danger, androidx.compose.foundation.shape.CircleShape),
+            )
+            Spacer(Modifier.size(6.dp))
+        }
         Text(
             live.host.name,
             color = if (active) Palette.accent else Palette.foreground,

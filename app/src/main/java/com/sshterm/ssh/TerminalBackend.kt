@@ -3,9 +3,11 @@ package com.sshterm.ssh
 import com.termux.view.TerminalView
 
 /**
- * Common contract for a live terminal backend, implemented by both the SSH
- * ([SshTerminalSession]) and Mosh ([com.sshterm.mosh.MoshTerminalSession])
- * drivers so the UI can drive either without knowing which one is active.
+ * Common contract for a live terminal backend, currently implemented by
+ * [SshTerminalSession] only (the bundled mosh client was removed).
+ *
+ * The UI drives a backend through this interface without knowing the details,
+ * and reads [isConnected] to decide whether to show the "disconnected" banner.
  */
 interface TerminalBackend {
     val isConnected: Boolean
@@ -19,4 +21,12 @@ interface TerminalBackend {
     fun setCtrlLatch(on: Boolean)
     fun setAltLatch(on: Boolean)
     fun connect(view: TerminalView)
+
+    /**
+     * Re-probe the transport. [isConnected] is only flipped by the reader
+     * thread when it notices EOF, which can lag behind reality while the app is
+     * backgrounded; this asks the socket/transport directly. Returns false when
+     * the link is already gone.
+     */
+    fun checkAlive(): Boolean
 }

@@ -31,6 +31,7 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
         ClipboardHelper.init(this)
         com.sshterm.data.SettingsStore.init(this)
         com.sshterm.fido.FidoBridge.init(this)
+        requestNotificationPermission()
         setContent {
             SshTermTheme {
                 val lockEnabled = com.sshterm.data.SettingsStore.settings.appLockEnabled
@@ -46,9 +47,25 @@ class MainActivity : androidx.fragment.app.FragmentActivity() {
 
     override fun onDestroy() {
         super.onDestroy()
-        // Disconnect any live SSH sessions when the activity goes away.
-        com.sshterm.ssh.SessionsManager.closeAll()
+        // Sessions live in SessionsManager, not in this activity: they have to
+        // survive a configuration change and the system destroying the activity
+        // while the app is backgrounded (that teardown was forcing a manual
+        // reconnect). Only a real finish closes them.
+        if (isFinishing) com.sshterm.ssh.SessionsManager.closeAll()
         com.sshterm.fido.FidoBridge.shutdown()
+    }
+
+    /**
+     * The keep-alive service posts a silent notification; without this the
+     * notification is suppressed on Android 13+ (the service still runs, but the
+     * user gets no indication that a session is being held open).
+     */
+    private fun requestNotificationPermission() {
+        if (android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.TIRAMISU) return
+        val granted = checkSelfPermission(android.Manifest.permission.POST_NOTIFICATIONS) ==
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        if (granted) return
+        runCatching { requestPermissions(arrayOf(android.Manifest.permission.POST_NOTIFICATIONS), 1) }
     }
 }
 
